@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOUNDVIZ 3D</title>
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden}
+body{background:#060610;color:#d8e4ff;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;user-select:none}
+
+#canvas{position:fixed;inset:0;display:block;z-index:0}
+
+/* Drop overlay */
+#drop-overlay{position:fixed;inset:0;background:rgba(10,10,40,.92);display:flex;align-items:center;justify-content:center;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s}
+#drop-overlay.active{opacity:1;pointer-events:all}
+.drop-box{border:3px dashed rgba(100,160,255,.5);border-radius:28px;padding:70px 90px;text-align:center;font-size:22px;color:rgba(140,180,255,.85);letter-spacing:.05em;line-height:2}
+
+/* Welcome */
+#welcome{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:20;background:rgba(6,6,16,.75);backdrop-filter:blur(12px);transition:opacity .5s,visibility .5s}
+#welcome.hidden{opacity:0;visibility:hidden;pointer-events:none}
+.w-title{font-size:52px;font-weight:800;letter-spacing:.18em;background:linear-gradient(130deg,#5588ff,#aa44ff,#ff4499);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;margin-bottom:12px}
+.w-sub{font-size:13px;color:rgba(180,200,255,.45);letter-spacing:.18em;margin-bottom:50px}
+.w-open{background:linear-gradient(130deg,#3355ff,#8833ee);border:none;color:#fff;padding:18px 52px;font-size:16px;border-radius:50px;cursor:pointer;letter-spacing:.08em;box-shadow:0 8px 32px rgba(60,90,255,.45);transition:transform .2s,box-shadow .2s}
+.w-open:hover{transform:translateY(-3px);box-shadow:0 14px 44px rgba(60,90,255,.65)}
+.w-hint{margin-top:18px;font-size:12px;color:rgba(160,190,255,.3);letter-spacing:.06em}
+
+/* Player panel */
+#player{position:fixed;bottom:0;left:0;right:0;z-index:10;background:rgba(6,8,18,.9);backdrop-filter:blur(24px);border-top:1px solid rgba(80,120,255,.13);padding:0 22px 18px;transition:transform .4s}
+#player.hidden{transform:translateY(100%)}
+
+/* Track */
+.track-row{display:flex;align-items:center;gap:14px;padding:12px 0 8px}
+.track-icon{width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#1a2a55,#3a1055);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;animation:spin 8s linear infinite paused}
+.track-icon.playing{animation-play-state:running}
+@keyframes spin{to{transform:rotateY(360deg)}}
+.track-name{font-size:15px;font-weight:600;color:#ccd8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.track-meta{font-size:11px;color:rgba(140,170,255,.45);margin-top:2px}
+.track-modes{margin-left:auto;display:flex;gap:6px}
+.mode-btn{background:rgba(60,80,180,.18);border:1px solid rgba(80,120,255,.22);color:rgba(140,170,255,.6);padding:5px 13px;border-radius:18px;cursor:pointer;font-size:10px;letter-spacing:.07em;transition:all .2s}
+.mode-btn:hover,.mode-btn.active{background:rgba(70,110,255,.3);border-color:rgba(100,160,255,.5);color:#a0c4ff}
+
+/* Progress */
+.prog-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.prog-time{font-size:11px;color:rgba(140,170,255,.45);font-variant-numeric:tabular-nums;min-width:36px}
+.prog-bar{flex:1;height:4px;background:rgba(80,110,255,.14);border-radius:4px;cursor:pointer;position:relative;transition:height .15s}
+.prog-bar:hover{height:6px}
+.prog-fill{height:100%;border-radius:4px;background:linear-gradient(90deg,#3355ff,#aa33ff);position:relative;pointer-events:none}
+.prog-knob{position:absolute;right:-5px;top:50%;transform:translateY(-50%);width:10px;height:10px;border-radius:50%;background:#8899ff;opacity:0;transition:opacity .2s;box-shadow:0 0 8px rgba(100,140,255,.8)}
+.prog-bar:hover .prog-knob{opacity:1}
+
+/* Controls */
+.ctrl-row{display:flex;align-items:center;gap:6px}
+.btn{background:none;border:none;color:rgba(150,175,255,.65);cursor:pointer;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;transition:all .15s;flex-shrink:0}
+.btn:hover{background:rgba(80,110,255,.16);color:#b8ccff}
+.btn.play{width:46px;height:46px;background:linear-gradient(135deg,#3355ff,#8833ee);color:#fff;font-size:18px;box-shadow:0 4px 20px rgba(60,90,255,.45)}
+.btn.play:hover{transform:scale(1.06);box-shadow:0 8px 28px rgba(60,90,255,.65)}
+.btn.active{color:#6688ff}
+.vol-wrap{display:flex;align-items:center;gap:7px;margin-left:auto}
+.vol-icon{font-size:13px;color:rgba(130,160,255,.5);cursor:pointer}
+input[type=range].slider{-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;background:rgba(80,110,255,.18);outline:none;cursor:pointer}
+input[type=range].slider::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#6688ff;cursor:pointer;box-shadow:0 0 6px rgba(100,140,255,.6)}
+#vol-slider{width:76px}
+.speed-sel{background:rgba(30,40,90,.5);border:1px solid rgba(80,110,255,.2);color:rgba(140,175,255,.65);padding:4px 8px;border-radius:8px;font-size:11px;cursor:pointer;outline:none}
+.speed-sel option{background:#12152a}
+
+/* EQ section */
+.eq-section{margin-top:8px;padding-top:8px;border-top:1px solid rgba(80,110,255,.08)}
+.eq-hdr{background:none;border:none;color:rgba(120,155,255,.45);cursor:pointer;font-size:11px;letter-spacing:.08em;display:flex;align-items:center;gap:6px;transition:color .2s;padding:0}
+.eq-hdr:hover{color:rgba(160,195,255,.75)}
+.eq-body{display:none;margin-top:10px;gap:10px;flex-direction:column}
+.eq-body.open{display:flex}
+.eq-row{display:flex;align-items:center;gap:8px}
+.eq-lbl{font-size:10px;color:rgba(100,140,255,.45);min-width:36px;text-align:right}
+.eq-sl{-webkit-appearance:none;appearance:none;flex:1;height:4px;border-radius:4px;background:rgba(80,110,255,.18);outline:none;cursor:pointer}
+.eq-sl::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:linear-gradient(135deg,#4466ff,#aa33ff);cursor:pointer}
+.eq-val{font-size:10px;color:rgba(120,165,255,.65);min-width:36px;font-variant-numeric:tabular-nums}
+.fx-row{display:flex;gap:7px;margin-top:8px}
+.fx-btn{background:rgba(30,40,90,.35);border:1px solid rgba(80,110,255,.2);color:rgba(130,165,255,.5);padding:4px 13px;border-radius:12px;cursor:pointer;font-size:11px;letter-spacing:.06em;transition:all .2s}
+.fx-btn:hover{border-color:rgba(100,150,255,.4);color:rgba(160,200,255,.8)}
+.fx-btn.on{background:rgba(60,90,220,.35);border-color:rgba(100,160,255,.55);color:#9ac0ff}
+
+/* Numerics HUD */
+#hud{position:fixed;top:16px;right:16px;z-index:10;background:rgba(6,8,18,.78);backdrop-filter:blur(12px);border:1px solid rgba(80,110,255,.14);border-radius:12px;padding:12px 15px;font-family:'Courier New',monospace;font-size:10px;min-width:155px;transition:opacity .3s}
+#hud.hidden{opacity:0;pointer-events:none}
+.hud-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:3px}
+.hud-k{color:rgba(90,130,255,.45);letter-spacing:.06em}
+.hud-v{color:rgba(180,210,255,.85);font-weight:700;min-width:30px;text-align:right}
+.hud-bar-wrap{height:2px;background:rgba(80,110,255,.12);border-radius:2px;margin-bottom:7px;overflow:hidden}
+.hud-bar{height:100%;border-radius:2px;background:linear-gradient(90deg,#3355ff,#aa33ff);transition:width .05s}
+
+#file-input{display:none}
+
+/* Toast */
+#toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:rgba(20,30,80,.92);border:1px solid rgba(80,120,255,.3);border-radius:10px;padding:10px 20px;font-size:13px;color:rgba(180,210,255,.9);z-index:100;opacity:0;transition:opacity .3s;pointer-events:none}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="drop-overlay">
+  <div class="drop-box">🎵<br><br>音楽ファイルをドロップ<br><span style="font-size:13px;color:rgba(140,180,255,.5)">MP3 / WAV / FLAC / OGG / AAC / M4A</span></div>
+</div>
+
+<div id="welcome">
+  <div class="w-title">SOUNDVIZ 3D</div>
+  <div class="w-sub">3D AUDIO VISUALIZER PLAYER</div>
+  <button class="w-open" id="open-btn">音楽ファイルを選択</button>
+  <div class="w-hint">またはファイルをドロップ &nbsp;|&nbsp; MP3 / WAV / FLAC / OGG / AAC / M4A 対応</div>
+  <div class="w-hint" style="margin-top:8px">Space: 再生 / 停止 &nbsp; ←→: シーク &nbsp; ↑↓: 音量</div>
+</div>
+
+<div id="hud" class="hidden">
+  <div class="hud-row"><span class="hud-k">BASS</span><span class="hud-v" id="h-bass">000</span></div>
+  <div class="hud-bar-wrap"><div class="hud-bar" id="b-bass" style="width:0%"></div></div>
+  <div class="hud-row"><span class="hud-k">MID</span><span class="hud-v" id="h-mid">000</span></div>
+  <div class="hud-bar-wrap"><div class="hud-bar" id="b-mid" style="width:0%"></div></div>
+  <div class="hud-row"><span class="hud-k">HIGH</span><span class="hud-v" id="h-high">000</span></div>
+  <div class="hud-bar-wrap"><div class="hud-bar" id="b-high" style="width:0%"></div></div>
+  <div class="hud-row"><span class="hud-k">RMS</span><span class="hud-v" id="h-rms">000</span></div>
+  <div class="hud-bar-wrap"><div class="hud-bar" id="b-rms" style="width:0%"></div></div>
+  <div class="hud-row" style="margin-top:2px"><span class="hud-k">BPM~</span><span class="hud-v" id="h-bpm" style="color:rgba(200,180,255,.85)">---</span></div>
+</div>
+
+<div id="player" class="hidden">
+  <div class="track-row">
+    <div class="track-icon" id="track-icon">🎵</div>
+    <div style="min-width:0">
+      <div class="track-name" id="track-name">—</div>
+      <div class="track-meta" id="track-meta">—</div>
+    </div>
+    <div class="track-modes">
+      <button class="mode-btn active" id="m-circle" onclick="setMode('circle')">CIRCLE</button>
+      <button class="mode-btn" id="m-sphere" onclick="setMode('sphere')">SPHERE</button>
+      <button class="mode-btn" id="m-tunnel" onclick="setMode('tunnel')">TUNNEL</button>
+    </div>
+  </div>
+
+  <div class="prog-row">
+    <span class="prog-time" id="t-cur">0:00</span>
+    <div class="prog-bar" id="prog-bar">
+      <div class="prog-fill" id="prog-fill" style="width:0%">
+        <div class="prog-knob"></div>
+      </div>
+    </div>
+    <span class="prog-time" style="text-align:right" id="t-total">0:00</span>
+  </div>
+
+  <div class="ctrl-row">
+    <button class="btn" id="btn-shuf" title="シャッフル" onclick="toggleShuffle()">⇄</button>
+    <button class="btn" id="btn-prev" title="最初から">⏮</button>
+    <button class="btn play" id="btn-play" onclick="togglePlay()">▶</button>
+    <button class="btn" id="btn-stop" title="停止" onclick="stopAudio()">⏹</button>
+    <button class="btn" id="btn-rep" title="リピート" onclick="toggleRepeat()">↩</button>
+
+    <div class="vol-wrap">
+      <span class="vol-icon" id="vol-icon" onclick="toggleMute()">🔊</span>
+      <input type="range" class="slider" id="vol-slider" min="0" max="100" value="80">
+    </div>
+
+    <select class="speed-sel" id="speed-sel">
+      <option value="0.5">0.5×</option>
+      <option value="0.75">0.75×</option>
+      <option value="1" selected>1×</option>
+      <option value="1.25">1.25×</option>
+      <option value="1.5">1.5×</option>
+      <option value="2">2×</option>
+    </select>
+
+    <button class="btn" title="数値HUD" onclick="toggleHUD()" style="font-size:12px">📊</button>
+    <button class="btn" title="ファイルを開く" onclick="document.getElementById('file-input').click()">📂</button>
+  </div>
+
+  <div class="eq-section">
+    <button class="eq-hdr" onclick="toggleEQ()">
+      <span id="eq-arr">▶</span>&nbsp;EQ / エフェクト
+    </button>
+    <div class="eq-body" id="eq-body">
+      <div id="eq-bands"></div>
+      <div class="fx-row">
+        <button class="fx-btn" id="fx-bass" onclick="toggleFX('bass')">BASS BOOST</button>
+        <button class="fx-btn" id="fx-rev" onclick="toggleFX('reverb')">REVERB</button>
+        <button class="fx-btn" id="fx-reset" onclick="resetEQ()">EQ RESET</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<input type="file" id="file-input" accept="audio/*,.flac,.ogg,.opus,.m4a,.aac,.wav,.mp3,.wma">
+
+<script src="https://unpkg.com/three@0.152.0/build/three.min.js"></script>
+<script>
+'use strict';
+
+// ─── Three.js Setup ──────────────────────────────────────────────────────────
+
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x060610);
+scene.fog = new THREE.FogExp2(0x060610, 0.016);
+
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 7, 24);
+camera.lookAt(0, 0, 0);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0x111133, 1.2));
+const pLights = [
+  new THREE.PointLight(0x4466ff, 2.5, 38),
+  new THREE.PointLight(0xff3388, 2.5, 38),
+  new THREE.PointLight(0x33ffaa, 2.5, 38),
+];
+pLights[0].position.set(0, 14, 0);
+pLights[1].position.set(-14, 2, 0);
+pLights[2].position.set(14, 2, 0);
+pLights.forEach(l => scene.add(l));
+
+// Grid
+const grid = new THREE.GridHelper(80, 40, 0x1a2a55, 0x0d1428);
+grid.position.y = -5;
+scene.add(grid);
+
+// ─── Circle Mode ─────────────────────────────────────────────────────────────
+
+const BAR_N = 128;
+const RING_R = 11.5;
+const circleGrp = new THREE.Group();
+scene.add(circleGrp);
+
+const bars = [];
+for (let i = 0; i < BAR_N; i++) {
+  const angle = (i / BAR_N) * Math.PI * 2;
+  const geo = new THREE.BoxGeometry(0.21, 1, 0.21);
+  geo.translate(0, 0.5, 0);
+  const hue = (i / BAR_N) * 0.75;
+  const mat = new THREE.MeshPhongMaterial({
+    color: new THREE.Color().setHSL(hue, 0.9, 0.55),
+    emissive: new THREE.Color().setHSL(hue, 1, 0.12),
+    shininess: 90,
+    transparent: true, opacity: 0.92,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(Math.cos(angle) * RING_R, -3.5, Math.sin(angle) * RING_R);
+  mesh.rotation.y = -angle;
+  circleGrp.add(mesh);
+  bars.push({ mesh, hue });
+}
+
+// Second inner ring
+const RING2_R = 6;
+const bars2 = [];
+for (let i = 0; i < BAR_N / 2; i++) {
+  const angle = (i / (BAR_N / 2)) * Math.PI * 2;
+  const geo = new THREE.CylinderGeometry(0.09, 0.12, 1, 6);
+  geo.translate(0, 0.5, 0);
+  const hue = (i / (BAR_N / 2)) * 0.75 + 0.1;
+  const mat = new THREE.MeshPhongMaterial({
+    color: new THREE.Color().setHSL(hue, 1, 0.6),
+    emissive: new THREE.Color().setHSL(hue, 1, 0.15),
+    shininess: 60,
+    transparent: true, opacity: 0.85,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(Math.cos(angle) * RING2_R, -3.5, Math.sin(angle) * RING2_R);
+  circleGrp.add(mesh);
+  bars2.push({ mesh, hue });
+}
+
+// ─── Central Sphere ──────────────────────────────────────────────────────────
+
+const sphGeo = new THREE.IcosahedronGeometry(2.4, 4);
+const sphOrigPos = sphGeo.attributes.position.clone();
+const sphMat = new THREE.MeshPhongMaterial({
+  color: 0x1a33aa, emissive: 0x0a1244, shininess: 160,
+  transparent: true, opacity: 0.82,
+});
+const sphere = new THREE.Mesh(sphGeo, sphMat);
+scene.add(sphere);
+
+const sphWireMat = new THREE.MeshBasicMaterial({ color: 0x4477ff, wireframe: true, transparent: true, opacity: 0.13 });
+const sphWire = new THREE.Mesh(new THREE.IcosahedronGeometry(2.45, 3), sphWireMat);
+scene.add(sphWire);
+
+// ─── Sphere Mode ─────────────────────────────────────────────────────────────
+
+const morphGrp = new THREE.Group();
+scene.add(morphGrp);
+morphGrp.visible = false;
+
+const morphS = [];
+for (let i = 0; i < 10; i++) {
+  const r = 0.4 + i * 0.38;
+  const g = new THREE.IcosahedronGeometry(r, 3);
+  const m = new THREE.MeshPhongMaterial({
+    color: new THREE.Color().setHSL(i / 10 * 0.8, 1, 0.55),
+    emissive: new THREE.Color().setHSL(i / 10 * 0.8, 1, 0.08),
+    wireframe: i % 3 === 0,
+    transparent: true, opacity: 0.65, shininess: 80,
+  });
+  morphGrp.add(new THREE.Mesh(g, m));
+  morphS.push(morphGrp.children[morphGrp.children.length - 1]);
+}
+
+// ─── Tunnel Mode ─────────────────────────────────────────────────────────────
+
+const tunnelGrp = new THREE.Group();
+scene.add(tunnelGrp);
+tunnelGrp.visible = false;
+
+const RING_CNT = 28, PTS_PER_RING = 48;
+const tRings = [];
+for (let i = 0; i < RING_CNT; i++) {
+  const ring = new THREE.Group();
+  for (let j = 0; j < PTS_PER_RING; j++) {
+    const ang = (j / PTS_PER_RING) * Math.PI * 2;
+    const g = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    const m = new THREE.MeshPhongMaterial({
+      color: new THREE.Color().setHSL(((i / RING_CNT) + (j / PTS_PER_RING) * 0.25) % 1, 1, 0.55),
+      emissive: new THREE.Color().setHSL((i / RING_CNT) % 1, 1, 0.08),
+    });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set(Math.cos(ang) * 6, Math.sin(ang) * 6, 0);
+    ring.add(mesh);
+  }
+  ring.position.z = -i * 3 + 12;
+  tunnelGrp.add(ring);
+  tRings.push(ring);
+}
+
+// ─── Particles ───────────────────────────────────────────────────────────────
+
+const P_CNT = 700;
+const pPos = new Float32Array(P_CNT * 3);
+const pVel = [];
+for (let i = 0; i < P_CNT; i++) {
+  const th = Math.random() * Math.PI * 2;
+  const ph = Math.acos(2 * Math.random() - 1);
+  const r = 9 + Math.random() * 18;
+  pPos[i * 3]     = r * Math.sin(ph) * Math.cos(th);
+  pPos[i * 3 + 1] = r * Math.sin(ph) * Math.sin(th) * 0.4;
+  pPos[i * 3 + 2] = r * Math.cos(ph);
+  pVel.push({ vx: (Math.random() - .5) * .018, vy: (Math.random() - .5) * .009, vz: (Math.random() - .5) * .018 });
+}
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+const pMat = new THREE.PointsMaterial({ color: 0x5577bb, size: 0.07, transparent: true, opacity: 0.45, sizeAttenuation: true });
+scene.add(new THREE.Points(pGeo, pMat));
+
+// ─── Camera Control ──────────────────────────────────────────────────────────
+
+let camTh = 0, camPh = 0.28, tCamTh = 0, tCamPh = 0.28, camR = 24;
+let dragging = false, lastMX = 0, lastMY = 0;
+
+canvas.addEventListener('mousedown', e => { dragging = true; lastMX = e.clientX; lastMY = e.clientY; });
+window.addEventListener('mouseup', () => dragging = false);
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  tCamTh -= (e.clientX - lastMX) * 0.007;
+  tCamPh += (e.clientY - lastMY) * 0.006;
+  tCamPh = Math.max(0.05, Math.min(1.3, tCamPh));
+  lastMX = e.clientX; lastMY = e.clientY;
+});
+canvas.addEventListener('wheel', e => {
+  camR = Math.max(8, Math.min(45, camR + e.deltaY * 0.04));
+}, { passive: true });
+canvas.addEventListener('touchstart', e => { dragging = true; lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY; });
+window.addEventListener('touchend', () => dragging = false);
+window.addEventListener('touchmove', e => {
+  if (!dragging) return;
+  tCamTh -= (e.touches[0].clientX - lastMX) * 0.007;
+  tCamPh += (e.touches[0].clientY - lastMY) * 0.006;
+  tCamPh = Math.max(0.05, Math.min(1.3, tCamPh));
+  lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+});
+
+// ─── Audio Engine ─────────────────────────────────────────────────────────────
+
+let actx = null, srcNode = null, analyser = null, gainNode = null;
+let bassFilter = null, eqFilters = [], dryGain = null, wetGain = null, convolver = null;
+let audioBuf = null, startT = 0, pauseOff = 0, dur = 0;
+let playing = false, paused = false, repeat = false, shuffle = false, muted = false;
+let prevVol = 80;
+
+const EQ_BANDS = [
+  { f: 60, l: '60Hz' }, { f: 170, l: '170Hz' }, { f: 310, l: '310Hz' }, { f: 600, l: '600Hz' },
+  { f: 1000, l: '1kHz' }, { f: 3000, l: '3kHz' }, { f: 6000, l: '6kHz' }, { f: 12000, l: '12kHz' },
+];
+const fxState = { bass: false, reverb: false };
+
+function initAudio() {
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.82;
+
+  gainNode = actx.createGain();
+  gainNode.gain.value = document.getElementById('vol-slider').value / 100;
+
+  bassFilter = actx.createBiquadFilter();
+  bassFilter.type = 'lowshelf';
+  bassFilter.frequency.value = 220;
+  bassFilter.gain.value = 0;
+
+  eqFilters = EQ_BANDS.map(b => {
+    const f = actx.createBiquadFilter();
+    f.type = 'peaking';
+    f.frequency.value = b.f;
+    f.Q.value = 1.2;
+    f.gain.value = 0;
+    return f;
+  });
+
+  convolver = actx.createConvolver();
+  convolver.buffer = makeIR();
+  dryGain = actx.createGain(); dryGain.gain.value = 1;
+  wetGain = actx.createGain(); wetGain.gain.value = 0;
+
+  // Chain: gainNode → bassFilter → eq[0..7] → dryGain/wetGain → analyser → dest
+  gainNode.connect(bassFilter);
+  let prev = bassFilter;
+  for (const f of eqFilters) { prev.connect(f); prev = f; }
+  prev.connect(dryGain);
+  prev.connect(wetGain);
+  wetGain.connect(convolver);
+  dryGain.connect(analyser);
+  convolver.connect(analyser);
+  analyser.connect(actx.destination);
+}
+
+function makeIR() {
+  const sr = actx.sampleRate, len = sr * 2.8;
+  const buf = actx.createBuffer(2, len, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+  }
+  return buf;
+}
+
+function loadFile(file) {
+  initAudio();
+  if (actx.state === 'suspended') actx.resume();
+  const reader = new FileReader();
+  reader.onload = e => {
+    actx.decodeAudioData(e.target.result, buf => {
+      audioBuf = buf;
+      dur = buf.duration;
+      document.getElementById('track-name').textContent = file.name.replace(/\.[^.]+$/, '');
+      document.getElementById('track-meta').textContent =
+        `${fmtTime(dur)} · ${(file.size / 1024 / 1024).toFixed(1)} MB · ${file.type || 'audio'}`;
+      document.getElementById('t-total').textContent = fmtTime(dur);
+      document.getElementById('player').classList.remove('hidden');
+      document.getElementById('welcome').classList.add('hidden');
+      document.getElementById('hud').classList.remove('hidden');
+      playFrom(0);
+      toast('🎵 ' + file.name.replace(/\.[^.]+$/, ''));
+    }, () => toast('⚠ このファイルは再生できませんでした'));
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function playFrom(off) {
+  if (srcNode) { srcNode.onended = null; try { srcNode.stop(); } catch{} srcNode.disconnect(); }
+  srcNode = actx.createBufferSource();
+  srcNode.buffer = audioBuf;
+  srcNode.connect(gainNode);
+  srcNode.playbackRate.value = parseFloat(document.getElementById('speed-sel').value);
+  startT = actx.currentTime - off;
+  srcNode.start(0, off);
+  playing = true; paused = false;
+  document.getElementById('btn-play').textContent = '⏸';
+  document.getElementById('track-icon').classList.add('playing');
+  srcNode.onended = () => {
+    if (!playing) return;
+    playing = false;
+    document.getElementById('btn-play').textContent = '▶';
+    document.getElementById('track-icon').classList.remove('playing');
+    if (repeat) playFrom(0);
+  };
+}
+
+function togglePlay() {
+  if (!audioBuf) return;
+  if (actx.state === 'suspended') actx.resume();
+  if (playing) {
+    pauseOff = actx.currentTime - startT;
+    srcNode.onended = null; try { srcNode.stop(); } catch{}
+    playing = false; paused = true;
+    document.getElementById('btn-play').textContent = '▶';
+    document.getElementById('track-icon').classList.remove('playing');
+  } else {
+    playFrom(paused ? pauseOff : 0);
+  }
+}
+
+function stopAudio() {
+  if (!audioBuf) return;
+  if (srcNode) { srcNode.onended = null; try { srcNode.stop(); } catch{} }
+  playing = false; paused = false; pauseOff = 0;
+  document.getElementById('btn-play').textContent = '▶';
+  document.getElementById('track-icon').classList.remove('playing');
+  document.getElementById('prog-fill').style.width = '0%';
+  document.getElementById('t-cur').textContent = '0:00';
+}
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+  return `${m}:${sec.toString().padStart(2, '0')}`;
+}
+
+function seek(ratio) {
+  if (!audioBuf) return;
+  const off = Math.max(0, Math.min(1, ratio)) * dur;
+  playFrom(off);
+}
+
+function toggleRepeat() {
+  repeat = !repeat;
+  document.getElementById('btn-rep').classList.toggle('active', repeat);
+}
+function toggleShuffle() {
+  shuffle = !shuffle;
+  document.getElementById('btn-shuf').classList.toggle('active', shuffle);
+}
+function toggleMute() {
+  if (!gainNode) return;
+  muted = !muted;
+  gainNode.gain.value = muted ? 0 : document.getElementById('vol-slider').value / 100;
+  document.getElementById('vol-icon').textContent = muted ? '🔇' : '🔊';
+}
+function toggleHUD() {
+  document.getElementById('hud').classList.toggle('hidden');
+}
+
+document.getElementById('vol-slider').addEventListener('input', e => {
+  if (gainNode && !muted) gainNode.gain.value = e.target.value / 100;
+});
+document.getElementById('speed-sel').addEventListener('change', e => {
+  if (srcNode && playing) srcNode.playbackRate.value = parseFloat(e.target.value);
+});
+
+// Prev = restart
+document.getElementById('btn-prev').onclick = () => { if (audioBuf) playFrom(0); };
+
+// Progress bar
+const progBar = document.getElementById('prog-bar');
+let seekDrag = false;
+progBar.addEventListener('click', e => {
+  const r = progBar.getBoundingClientRect();
+  seek((e.clientX - r.left) / r.width);
+});
+progBar.addEventListener('mousedown', () => seekDrag = true);
+window.addEventListener('mouseup', () => seekDrag = false);
+window.addEventListener('mousemove', e => {
+  if (!seekDrag) return;
+  const r = progBar.getBoundingClientRect();
+  seek((e.clientX - r.left) / r.width);
+});
+
+// ─── EQ UI Build ────────────────────────────────────────────────────────────
+
+const eqBandsDiv = document.getElementById('eq-bands');
+EQ_BANDS.forEach((b, i) => {
+  const row = document.createElement('div');
+  row.className = 'eq-row';
+  row.innerHTML = `<span class="eq-lbl">${b.l}</span>
+    <input type="range" class="eq-sl" min="-12" max="12" value="0" step="0.5" oninput="setEQ(${i},+this.value)">
+    <span class="eq-val" id="eq-v${i}">±0.0</span>`;
+  eqBandsDiv.appendChild(row);
+});
+
+function setEQ(i, v) {
+  if (eqFilters[i]) eqFilters[i].gain.value = v;
+  document.getElementById(`eq-v${i}`).textContent = (v >= 0 ? '+' : '') + v.toFixed(1);
+}
+function resetEQ() {
+  document.querySelectorAll('.eq-sl').forEach((el, i) => {
+    el.value = 0; setEQ(i, 0);
+  });
+}
+function toggleEQ() {
+  const body = document.getElementById('eq-body');
+  const open = body.classList.toggle('open');
+  document.getElementById('eq-arr').textContent = open ? '▼' : '▶';
+}
+function toggleFX(name) {
+  fxState[name] = !fxState[name];
+  document.getElementById(`fx-${name === 'bass' ? 'bass' : 'rev'}`).classList.toggle('on', fxState[name]);
+  if (!actx) return;
+  if (name === 'bass') bassFilter.gain.value = fxState.bass ? 9 : 0;
+  if (name === 'reverb') { dryGain.gain.value = fxState.reverb ? 0.55 : 1; wetGain.gain.value = fxState.reverb ? 0.45 : 0; }
+}
+
+// ─── File Input / Drag-Drop ───────────────────────────────────────────────────
+
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) loadFile(e.target.files[0]);
+  e.target.value = '';
+});
+document.getElementById('open-btn').onclick = () => document.getElementById('file-input').click();
+
+document.addEventListener('dragover', e => { e.preventDefault(); document.getElementById('drop-overlay').classList.add('active'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.getElementById('drop-overlay').classList.remove('active'); });
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  document.getElementById('drop-overlay').classList.remove('active');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+// ─── Keyboard Shortcuts ───────────────────────────────────────────────────────
+
+window.addEventListener('keydown', e => {
+  if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'ArrowRight' && audioBuf) { e.preventDefault(); const t = Math.min(dur, (actx.currentTime - startT) + 10); playFrom(t); }
+  if (e.code === 'ArrowLeft' && audioBuf) { e.preventDefault(); const t = Math.max(0, (actx.currentTime - startT) - 10); playFrom(t); }
+  if (e.code === 'ArrowUp') { const el = document.getElementById('vol-slider'); el.value = Math.min(100, +el.value + 5); el.dispatchEvent(new Event('input')); }
+  if (e.code === 'ArrowDown') { const el = document.getElementById('vol-slider'); el.value = Math.max(0, +el.value - 5); el.dispatchEvent(new Event('input')); }
+  if (e.code === 'KeyM') toggleMute();
+});
+
+// ─── Visualizer Mode Switch ───────────────────────────────────────────────────
+
+let visMode = 'circle';
+function setMode(m) {
+  visMode = m;
+  ['circle', 'sphere', 'tunnel'].forEach(n => document.getElementById(`m-${n}`).classList.toggle('active', n === m));
+  circleGrp.visible = m === 'circle';
+  morphGrp.visible = m === 'sphere';
+  tunnelGrp.visible = m === 'tunnel';
+  sphere.visible = m !== 'tunnel';
+  sphWire.visible = m !== 'tunnel';
+}
+
+// ─── Toast ────────────────────────────────────────────────────────────────────
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+// ─── BPM Detection ────────────────────────────────────────────────────────────
+
+let lastBeatT = 0, prevBass = 0;
+const beatInts = [];
+
+// ─── Animation Loop ───────────────────────────────────────────────────────────
+
+const clock = new THREE.Clock();
+const freqArr = new Uint8Array(1024);
+const timeArr = new Uint8Array(2048);
+
+function animate() {
+  requestAnimationFrame(animate);
+  const elapsed = clock.getElapsedTime();
+
+  // Smooth camera
+  camTh += (tCamTh - camTh) * 0.055;
+  camPh += (tCamPh - camPh) * 0.055;
+  if (!dragging) tCamTh += 0.0022;
+  camera.position.set(
+    Math.sin(camTh) * Math.cos(camPh) * camR,
+    Math.sin(camPh) * camR,
+    Math.cos(camTh) * Math.cos(camPh) * camR
+  );
+  camera.lookAt(0, 0, 0);
+
+  let bassA = 0, midA = 0, highA = 0, rms = 0;
+
+  if (analyser) {
+    analyser.getByteFrequencyData(freqArr);
+    analyser.getByteTimeDomainData(timeArr);
+
+    // Band averages
+    for (let i = 0; i < 10; i++) bassA += freqArr[i];    bassA /= 10 * 255;
+    for (let i = 15; i < 90; i++) midA += freqArr[i];    midA /= 75 * 255;
+    for (let i = 90; i < 300; i++) highA += freqArr[i];  highA /= 210 * 255;
+    let rmsS = 0;
+    for (let i = 0; i < timeArr.length; i++) { const v = timeArr[i] / 128 - 1; rmsS += v * v; }
+    rms = Math.sqrt(rmsS / timeArr.length);
+
+    // HUD
+    const pad = v => String(Math.round(v * 999)).padStart(3, '0');
+    document.getElementById('h-bass').textContent = pad(bassA);
+    document.getElementById('h-mid').textContent  = pad(midA);
+    document.getElementById('h-high').textContent = pad(highA);
+    document.getElementById('h-rms').textContent  = pad(rms);
+    document.getElementById('b-bass').style.width = (bassA * 100) + '%';
+    document.getElementById('b-mid').style.width  = (midA * 100)  + '%';
+    document.getElementById('b-high').style.width = (highA * 100) + '%';
+    document.getElementById('b-rms').style.width  = (rms * 100)   + '%';
+
+    // BPM detection
+    if (bassA > 0.55 && bassA > prevBass + 0.12 && actx && actx.currentTime - lastBeatT > 0.28) {
+      const now = actx.currentTime;
+      if (lastBeatT > 0) {
+        beatInts.push(now - lastBeatT);
+        if (beatInts.length > 10) beatInts.shift();
+        const avg = beatInts.reduce((a, b) => a + b) / beatInts.length;
+        document.getElementById('h-bpm').textContent = Math.round(60 / avg);
+      }
+      lastBeatT = now;
+    }
+    prevBass = bassA;
+
+    // Light pulse
+    pLights[0].intensity = 1.8 + bassA * 4.5;
+    pLights[1].intensity = 1.8 + midA * 4.5;
+    pLights[2].intensity = 1.8 + highA * 4.5;
+
+    // Central sphere morph
+    const posAttr = sphGeo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const ox = sphOrigPos.getX(i), oy = sphOrigPos.getY(i), oz = sphOrigPos.getZ(i);
+      const d = Math.sqrt(ox*ox + oy*oy + oz*oz) || 1;
+      const fi = Math.min(511, Math.floor((i / posAttr.count) * 80));
+      const fv = freqArr[fi] / 255 * bassA * 1.2;
+      posAttr.setXYZ(i, ox + ox/d*fv*1.4, oy + oy/d*fv*0.9, oz + oz/d*fv*1.4);
+    }
+    posAttr.needsUpdate = true;
+
+    const ss = 1 + bassA * 0.55;
+    sphere.scale.setScalar(ss);
+    sphWire.scale.setScalar(ss * 1.03);
+
+    pMat.size = 0.055 + bassA * 0.12;
+    pMat.opacity = 0.28 + midA * 0.45;
+
+    // ── CIRCLE MODE ──────────────────────────────────────────────────────────
+    if (visMode === 'circle') {
+      circleGrp.rotation.y += 0.0018;
+      for (let i = 0; i < BAR_N; i++) {
+        const fi = Math.floor((i / BAR_N) * 220);
+        const v = freqArr[fi] / 255;
+        const tgt = Math.max(0.04, v * 15);
+        bars[i].mesh.scale.y += (tgt - bars[i].mesh.scale.y) * 0.28;
+        const h = bars[i].hue, br = 0.38 + v * 0.45;
+        bars[i].mesh.material.color.setHSL(h, 0.9, br);
+        bars[i].mesh.material.emissive.setHSL(h, 1, v * 0.32);
+        bars[i].mesh.material.opacity = 0.55 + v * 0.42;
+      }
+      for (let i = 0; i < BAR_N / 2; i++) {
+        const fi = Math.floor((i / (BAR_N / 2)) * 130) + 30;
+        const v = freqArr[fi] / 255;
+        const tgt = Math.max(0.03, v * 8);
+        bars2[i].mesh.scale.y += (tgt - bars2[i].mesh.scale.y) * 0.3;
+        bars2[i].mesh.material.color.setHSL(bars2[i].hue, 1, 0.4 + v * 0.45);
+        bars2[i].mesh.material.emissive.setHSL(bars2[i].hue, 1, v * 0.3);
+      }
+    }
+
+    // ── SPHERE MODE ──────────────────────────────────────────────────────────
+    if (visMode === 'sphere') {
+      morphGrp.rotation.y += 0.006;
+      morphGrp.rotation.x = Math.sin(elapsed * 0.28) * 0.22;
+      for (let i = 0; i < morphS.length; i++) {
+        const fi = Math.floor((i / morphS.length) * 100);
+        const v = freqArr[fi] / 255;
+        morphS[i].scale.setScalar(1 + v * 3.5 + bassA * 0.8);
+        morphS[i].rotation.y += 0.012 * (i + 1);
+        morphS[i].rotation.z += 0.007 * (morphS.length - i);
+        morphS[i].material.emissive.setHSL(i / morphS.length * 0.8, 1, v * 0.45);
+        morphS[i].material.opacity = 0.4 + v * 0.55;
+      }
+    }
+
+    // ── TUNNEL MODE ──────────────────────────────────────────────────────────
+    if (visMode === 'tunnel') {
+      const speed = 0.08 + bassA * 0.35;
+      for (let i = 0; i < tRings.length; i++) {
+        tRings[i].position.z += speed;
+        if (tRings[i].position.z > 14) tRings[i].position.z = -RING_CNT * 3 + 14;
+        const fi = Math.min(511, Math.floor((i / RING_CNT) * 120));
+        const v = freqArr[fi] / 255;
+        const sc = 1 + v * 0.6 + midA * 0.4;
+        tRings[i].scale.set(sc, sc, 1);
+        tRings[i].rotation.z += 0.01 * (i % 2 === 0 ? 1 : -1);
+        tRings[i].children.forEach((m, j) => {
+          m.material.emissive.setHSL(((i / RING_CNT) + (j / PTS_PER_RING) * 0.3 + elapsed * 0.05) % 1, 1, v * 0.35);
+        });
+      }
+    }
+
+    // Progress bar update
+    if (playing && audioBuf && actx) {
+      const ct = actx.currentTime - startT;
+      const ratio = Math.min(1, ct / dur);
+      document.getElementById('prog-fill').style.width = (ratio * 100) + '%';
+      document.getElementById('t-cur').textContent = fmtTime(ct);
+    }
+  }
+
+  // Particle drift
+  for (let i = 0; i < P_CNT; i++) {
+    pPos[i*3]   += pVel[i].vx;
+    pPos[i*3+1] += pVel[i].vy;
+    pPos[i*3+2] += pVel[i].vz;
+    const d2 = pPos[i*3]**2 + pPos[i*3+1]**2 + pPos[i*3+2]**2;
+    if (d2 > 900 || d2 < 25) {
+      const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1), r = 11 + Math.random() * 9;
+      pPos[i*3] = r * Math.sin(ph) * Math.cos(th);
+      pPos[i*3+1] = r * Math.sin(ph) * Math.sin(th) * 0.4;
+      pPos[i*3+2] = r * Math.cos(ph);
+    }
+  }
+  pGeo.attributes.position.needsUpdate = true;
+
+  sphere.rotation.y += 0.004;
+  sphere.rotation.x += 0.0008;
+  sphWire.rotation.y -= 0.003;
+  sphWire.rotation.z += 0.001;
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
